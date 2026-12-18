@@ -89,7 +89,11 @@ fun cornerOf(outline: Outline): Float = when (outline) {
     else -> 0f
 }
 
-fun Outline.toPath(): Path = Path().apply { addOutline(this@toPath) }
+fun Outline.toPath(): Path = when (this) {
+    is Outline.Rectangle -> Path().apply { addRect(rect) }
+    is Outline.Rounded -> Path().apply { addRoundRect(roundRect) }
+    is Outline.Generic -> path
+}
 
 /**
  * Everything drawn on top of the refracted backdrop: body sheen, inner edge light/shadow (volume),
