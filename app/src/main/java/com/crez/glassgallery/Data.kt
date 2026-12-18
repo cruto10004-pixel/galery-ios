@@ -51,7 +51,7 @@ object Fmt {
 object MediaRepo {
     fun load(ctx: Context): List<MediaItem> {
         val out = ArrayList<MediaItem>()
-        val coll = MediaStore.Files.getContentUri("external")
+        val coll = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
         val proj = arrayOf(
             FileColumns._ID, FileColumns.MEDIA_TYPE, MediaColumns.DISPLAY_NAME,
             MediaColumns.DATE_TAKEN, MediaColumns.DATE_ADDED, MediaColumns.DURATION,
@@ -62,7 +62,10 @@ object MediaRepo {
             FileColumns.MEDIA_TYPE_IMAGE.toString(),
             FileColumns.MEDIA_TYPE_VIDEO.toString(),
         )
-        ctx.contentResolver.query(coll, proj, sel, args, "${MediaColumns.DATE_ADDED} DESC")?.use { c ->
+        val cursor = try {
+            ctx.contentResolver.query(coll, proj, sel, args, "${MediaColumns.DATE_ADDED} DESC")
+        } catch (e: SecurityException) { null } catch (e: IllegalArgumentException) { null }
+        cursor?.use { c ->
             val iId = c.getColumnIndexOrThrow(FileColumns._ID)
             val iType = c.getColumnIndexOrThrow(FileColumns.MEDIA_TYPE)
             val iName = c.getColumnIndexOrThrow(MediaColumns.DISPLAY_NAME)
@@ -78,7 +81,7 @@ object MediaRepo {
                 val video = c.getInt(iType) == FileColumns.MEDIA_TYPE_VIDEO
                 val base = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI
                 else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-                val taken = c.getLong(iTaken)
+                val taken = if (c.isNull(iTaken)) 0L else c.getLong(iTaken)
                 val added = c.getLong(iAdded) * 1000
                 out += MediaItem(
                     id = id,
@@ -86,7 +89,7 @@ object MediaRepo {
                     isVideo = video,
                     name = c.getString(iName) ?: "",
                     takenMs = if (taken > 0) taken else added,
-                    durationMs = c.getLong(iDur),
+                    durationMs = if (c.isNull(iDur)) 0L else c.getLong(iDur),
                     bucket = c.getString(iBucket) ?: "Other",
                     width = c.getInt(iW),
                     height = c.getInt(iH),

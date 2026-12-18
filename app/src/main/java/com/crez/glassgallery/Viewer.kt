@@ -7,6 +7,14 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -88,8 +96,10 @@ fun Viewer(
         var bars by remember { mutableStateOf(true) }
         var info by remember { mutableStateOf(false) }
         val anim = remember { Animatable(0f) }
-        LaunchedEffect(Unit) { anim.animateTo(1f, tween(220)) }
-        BackHandler { if (info) info = false else onClose() }
+        LaunchedEffect(Unit) { anim.animateTo(1f, tween(240)) }
+        val scope = rememberCoroutineScope()
+        val close: () -> Unit = { scope.launch { anim.animateTo(0f, tween(180)); onClose() } }
+        BackHandler { if (info) info = false else close() }
         val cur = list[pager.currentPage.coerceIn(0, list.lastIndex)]
         val navPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -110,18 +120,23 @@ fun Viewer(
                     pageSpacing = 12.dp,
                     key = { list[it].id },
                 ) { i ->
-                    ZoomPage(list[i], onTap = { bars = !bars }, onPlay = { onPlay(list[i]) })
+                    ZoomPage(
+                        list[i], current = pager.currentPage == i,
+                        onTap = { bars = !bars }, onPlay = { onPlay(list[i]) },
+                    )
                 }
             }
 
             AnimatedVisibility(
-                bars, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut(),
+                bars, Modifier.align(Alignment.TopCenter),
+                enter = fadeIn() + slideInVertically(spring(0.8f, 400f)) { -it / 2 },
+                exit = fadeOut() + slideOutVertically { -it / 2 },
             ) {
                 Row(
                     Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    GlassCircleButton(hz, Icons.Filled.ArrowBackIosNew, "Back", onClick = onClose)
+                    GlassCircleButton(hz, Icons.Filled.ArrowBackIosNew, "Back", onClick = close)
                     Spacer(Modifier.weight(1f))
                     Column(
                         Modifier
@@ -138,10 +153,16 @@ fun Viewer(
             }
 
             AnimatedVisibility(
-                bars, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut(),
+                bars, Modifier.align(Alignment.BottomCenter),
+                enter = fadeIn() + slideInVertically(spring(0.8f, 400f)) { it / 2 } + scaleIn(spring(0.8f, 400f), initialScale = 0.92f),
+                exit = fadeOut() + slideOutVertically { it / 2 } + scaleOut(targetScale = 0.92f),
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (info) InfoCard(hz, cur)
+                    AnimatedVisibility(
+                        info,
+                        enter = fadeIn() + expandVertically(spring(0.8f, 400f)),
+                        exit = fadeOut() + shrinkVertically(),
+                    ) { InfoCard(hz, cur) }
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -219,10 +240,13 @@ private fun InfoRow(k: String, v: String) {
 }
 
 @Composable
-private fun ZoomPage(item: MediaItem, onTap: () -> Unit, onPlay: () -> Unit) {
+private fun ZoomPage(item: MediaItem, current: Boolean, onTap: () -> Unit, onPlay: () -> Unit) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var size by remember { mutableStateOf(IntSize.Zero) }
+
+    // A page that is no longer current always comes back unzoomed.
+    LaunchedEffect(current) { if (!current) { scale = 1f; offset = Offset.Zero } }
 
     fun clamp(o: Offset, s: Float): Offset {
         val mx = size.width * (s - 1f) / 2f
@@ -237,8 +261,14 @@ private fun ZoomPage(item: MediaItem, onTap: () -> Unit, onPlay: () -> Unit) {
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = { onTap() },
-                    onDoubleTap = {
-                        if (scale > 1f) { scale = 1f; offset = Offset.Zero } else scale = 2.5f
+                    onDoubleTap = { tap ->
+                        if (scale > 1f) { scale = 1f; offset = Offset.Zero } else {
+                            val ns = 2.5f
+                            scale = ns
+                            offset = clamp(
+                                Offset((size.width / 2f - tap.x) * (ns - 1f), (size.height / 2f - tap.y) * (ns - 1f)), ns,
+                            )
+                        }
                     },
                 )
             }
@@ -247,14 +277,19 @@ private fun ZoomPage(item: MediaItem, onTap: () -> Unit, onPlay: () -> Unit) {
                     awaitFirstDown(requireUnconsumed = false)
                     do {
                         val ev = awaitPointerEvent(PointerEventPass.Main)
-                        val multi = ev.changes.size > 1
+                        val multi = ev.changes.count { it.pressed } > 1
                         if (multi || scale > 1f) {
                             val z = ev.calculateZoom()
                             val pan = ev.calculatePan()
                             val ns = (scale * z).coerceIn(1f, 5f)
+                            val target = if (ns <= 1f) Offset.Zero else offset + pan
+                            val cl = if (ns <= 1f) Offset.Zero else clamp(target, ns)
+                            // Single finger pushing against the image edge: hand the gesture to the pager.
+                            val pagerTakesOver = !multi && ns > 1f &&
+                                kotlin.math.abs(target.x - cl.x) > 0.5f && kotlin.math.abs(pan.x) > kotlin.math.abs(pan.y)
                             scale = ns
-                            offset = if (ns <= 1f) Offset.Zero else clamp(offset + pan, ns)
-                            ev.changes.forEach { if (it.positionChanged()) it.consume() }
+                            offset = cl
+                            if (!pagerTakesOver) ev.changes.forEach { if (it.positionChanged()) it.consume() }
                         }
                     } while (ev.changes.any { it.pressed })
                 }

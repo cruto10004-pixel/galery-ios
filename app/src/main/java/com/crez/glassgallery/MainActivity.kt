@@ -69,21 +69,39 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class ViewerState(val list: List<MediaItem>, val index: Int)
+private data class ViewerState(val list: List<MediaItem>, val startId: Long)
+
+/** Android 14+: the user may grant only selected photos (READ_MEDIA_VISUAL_USER_SELECTED). */
+private fun mediaPermissions(): Array<String> = when {
+    Build.VERSION.SDK_INT >= 34 -> arrayOf(
+        Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO,
+        "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+    )
+    Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
+    else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+}
+
+private fun hasMediaAccess(ctx: android.content.Context): Boolean {
+    fun ok(p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
+    return when {
+        Build.VERSION.SDK_INT >= 34 ->
+            ok(Manifest.permission.READ_MEDIA_IMAGES) || ok(Manifest.permission.READ_MEDIA_VIDEO) ||
+                ok("android.permission.READ_MEDIA_VISUAL_USER_SELECTED")
+        Build.VERSION.SDK_INT >= 33 -> ok(Manifest.permission.READ_MEDIA_IMAGES) || ok(Manifest.permission.READ_MEDIA_VIDEO)
+        else -> ok(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
+}
 
 @Composable
 fun App() {
     val ctx = LocalContext.current
     val p = LocalPalette.current
-    val perms = if (Build.VERSION.SDK_INT >= 33)
-        arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
-    else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-    var granted by remember {
-        mutableStateOf(perms.all { ContextCompat.checkSelfPermission(ctx, it) == PackageManager.PERMISSION_GRANTED })
+    val perms = mediaPermissions()
+    var granted by remember { mutableStateOf(hasMediaAccess(ctx)) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        granted = hasMediaAccess(ctx)
     }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-        granted = r.values.all { it }
-    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { granted = hasMediaAccess(ctx) }
     LaunchedEffect(Unit) { if (!granted) launcher.launch(perms) }
 
     Box(Modifier.fillMaxSize().background(p.bg)) {
@@ -158,7 +176,7 @@ fun Gallery() {
     }
 
     val albums = remember(items, favs) { buildAlbums(items, favs) }
-    val open: (List<MediaItem>, Int) -> Unit = { l, i -> viewer = ViewerState(l, i) }
+    val open: (List<MediaItem>, Int) -> Unit = { l, i -> l.getOrNull(i)?.let { viewer = ViewerState(l, it.id) } }
 
     BackHandler(albumSel != null && viewer == null) { albumSel = null }
 
@@ -182,13 +200,17 @@ fun Gallery() {
         )
 
         viewer?.let { v ->
-            if (v.list.isNotEmpty()) {
-                Viewer(
-                    list = v.list, start = v.index, favs = favs,
-                    onFav = ::toggleFav, onShare = ::share, onDelete = ::delete,
-                    onPlay = ::play, onClose = { viewer = null },
-                )
+            // The viewer always shows what still exists: items deleted/removed meanwhile drop out, position follows the id.
+            val live = remember(v, items) {
+                val ids = items.mapTo(HashSet()) { it.id }
+                v.list.filter { it.id in ids }
             }
+            if (live.isEmpty()) LaunchedEffect(Unit) { viewer = null }
+            else Viewer(
+                list = live, start = live.indexOfFirst { it.id == v.startId }.coerceAtLeast(0), favs = favs,
+                onFav = ::toggleFav, onShare = ::share, onDelete = ::delete,
+                onPlay = ::play, onClose = { viewer = null },
+            )
         }
     }
 }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -46,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -58,6 +61,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import androidx.compose.ui.platform.LocalContext
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.haze
 
@@ -90,6 +95,7 @@ fun buildEntries(items: List<MediaItem>, mode: Int): List<Entry> {
 fun ScreenFrame(
     hz: GlassBackdrop,
     header: @Composable ColumnScope.() -> Unit,
+    overlay: @Composable BoxScope.() -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val p = LocalPalette.current
@@ -115,11 +121,12 @@ fun ScreenFrame(
                 .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 20.dp),
             content = header,
         )
+        overlay()
     }
 }
 
 @Composable
-fun TitleRow(hz: GlassBackdrop, title: String, subtitle: String?, onBack: (() -> Unit)?) {
+fun TitleRow(hz: GlassBackdrop, title: String, subtitle: String?, onBack: (() -> Unit)?, onMore: () -> Unit = {}) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) {
@@ -130,13 +137,17 @@ fun TitleRow(hz: GlassBackdrop, title: String, subtitle: String?, onBack: (() ->
             Text(title, color = p.fg, fontSize = 34.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) Text(subtitle, color = p.sub, fontSize = 13.sp)
         }
-        GlassCircleButton(hz, Icons.Filled.MoreHoriz, "More") { }
+        GlassCircleButton(hz, Icons.Filled.MoreHoriz, "More", onClick = onMore)
     }
 }
 
 @Composable
 fun Thumb(item: MediaItem, fav: Boolean, onClick: () -> Unit) {
     val p = LocalPalette.current
+    val ctx = LocalContext.current
+    val req = remember(item.uri) {
+        ImageRequest.Builder(ctx).data(item.uri).size(300).crossfade(false).build()
+    }
     Box(
         Modifier
             .aspectRatio(1f)
@@ -144,7 +155,7 @@ fun Thumb(item: MediaItem, fav: Boolean, onClick: () -> Unit) {
             .background(p.sub.copy(alpha = 0.12f))
     ) {
         AsyncImage(
-            model = item.uri, contentDescription = null,
+            model = req, contentDescription = null,
             contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
         )
         if (item.isVideo) {
@@ -176,12 +187,13 @@ fun GridScreen(
     emptyText: String,
     resetKey: Any,
     onOpen: (List<MediaItem>, Int) -> Unit,
+    overlay: @Composable BoxScope.() -> Unit = {},
     header: @Composable ColumnScope.() -> Unit,
 ) {
     val p = LocalPalette.current
     val gs = rememberLazyGridState()
     LaunchedEffect(resetKey) { gs.scrollToItem(0) }
-    ScreenFrame(hz, header) { pad ->
+    ScreenFrame(hz, header, overlay) { pad ->
         LazyVerticalGrid(
             columns = GridCells.Fixed(cols),
             state = gs,
@@ -193,6 +205,7 @@ fun GridScreen(
             items(
                 entries,
                 key = { it.key },
+                contentType = { if (it is Entry.Header) 0 else 1 },
                 span = { e -> if (e is Entry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
             ) { e ->
                 when (e) {
@@ -225,13 +238,33 @@ fun LibraryScreen(
     onOpen: (List<MediaItem>, Int) -> Unit,
 ) {
     var seg by rememberSaveable { mutableIntStateOf(3) }
+    var newestFirst by rememberSaveable { mutableStateOf(true) }
+    var filter by rememberSaveable { mutableIntStateOf(0) } // 0 all, 1 photos, 2 videos
+    var menu by remember { mutableStateOf(false) }
+    val shown = remember(items, newestFirst, filter) {
+        val f = when (filter) { 1 -> items.filter { !it.isVideo }; 2 -> items.filter { it.isVideo }; else -> items }
+        if (newestFirst) f else f.reversed()
+    }
     val mode = if (segments) seg else 3
-    val entries = remember(items, mode) { buildEntries(items, mode) }
+    val entries = remember(shown, mode) { buildEntries(shown, mode) }
     val cols = when (mode) { 0 -> 5; 1 -> 4; else -> 3 }
-    val photos = items.count { !it.isVideo }
-    val videos = items.size - photos
-    GridScreen(hz, items, entries, cols, favs, "No photos or videos", mode, onOpen) {
-        TitleRow(hz, title, "$photos Photos, $videos Videos", onBack)
+    val photos = shown.count { !it.isVideo }
+    val videos = shown.size - photos
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 66.dp
+    val nextFilter = (filter + 1) % 3
+    GridScreen(
+        hz, shown, entries, cols, favs, "No photos or videos", mode, onOpen,
+        overlay = {
+            GlassMenu(
+                hz, menu, top, { menu = false },
+                listOf(
+                    (if (newestFirst) "Oldest First" else "Newest First") to { newestFirst = !newestFirst },
+                    (when (nextFilter) { 1 -> "Photos Only"; 2 -> "Videos Only"; else -> "Show All" }) to { filter = nextFilter },
+                ),
+            )
+        },
+    ) {
+        TitleRow(hz, title, "$photos Photos, $videos Videos", onBack) { menu = !menu }
         if (segments) {
             Spacer(Modifier.height(10.dp))
             GlassSegmented(hz, listOf("Years", "Months", "Days", "All"), seg) { seg = it }
@@ -242,7 +275,25 @@ fun LibraryScreen(
 @Composable
 fun AlbumsScreen(hz: GlassBackdrop, albums: List<Album>, onPick: (String) -> Unit) {
     val p = LocalPalette.current
-    ScreenFrame(hz, header = { TitleRow(hz, "Albums", "${albums.size} Albums", null) }) { pad ->
+    var byName by rememberSaveable { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val shown = remember(albums, byName) {
+        if (!byName) albums else {
+            val smart = albums.takeWhile { it.name in setOf("Recents", "Favorites", "Videos") }
+            smart + albums.drop(smart.size).sortedBy { it.name.lowercase() }
+        }
+    }
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 66.dp
+    ScreenFrame(
+        hz,
+        header = { TitleRow(hz, "Albums", "${albums.size} Albums", null) { menu = !menu } },
+        overlay = {
+            GlassMenu(
+                hz, menu, top, { menu = false },
+                listOf((if (byName) "Sort by Size" else "Sort by Name") to { byName = !byName }),
+            )
+        },
+    ) { pad ->
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             modifier = Modifier.fillMaxSize(),
@@ -253,7 +304,7 @@ fun AlbumsScreen(hz: GlassBackdrop, albums: List<Album>, onPick: (String) -> Uni
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            items(albums, key = { it.name }) { a ->
+            items(shown, key = { it.name }) { a ->
                 Column(Modifier.bouncy(0.94f) { onPick(a.name) }) {
                     Box(
                         Modifier
@@ -290,6 +341,8 @@ fun SearchScreen(
 ) {
     val p = LocalPalette.current
     var q by rememberSaveable { mutableStateOf("") }
+    var focused by remember { mutableStateOf(false) }
+    val focusGlow by androidx.compose.animation.core.animateFloatAsState(if (focused) 0.8f else 0f, GlassSprings.glow(), label = "focus")
     val hay = remember(items) {
         items.map {
             it to "${it.name} ${it.bucket} ${if (it.isVideo) "video videos" else "photo photos"} ${Fmt.month(it)}".lowercase()
@@ -308,7 +361,7 @@ fun SearchScreen(
             Modifier
                 .fillMaxWidth()
                 .height(48.dp)
-                .glass(hz, RoundedCornerShape(50))
+                .glass(hz, RoundedCornerShape(50), elevation = 12.dp, glow = { focusGlow })
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -320,7 +373,7 @@ fun SearchScreen(
                     value = q, onValueChange = { q = it }, singleLine = true,
                     textStyle = TextStyle(color = p.fg, fontSize = 16.sp),
                     cursorBrush = SolidColor(Accent),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
                 )
             }
             if (q.isNotEmpty()) {
