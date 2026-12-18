@@ -83,7 +83,7 @@ fun Viewer(
 ) {
     CompositionLocalProvider(LocalPalette provides DarkPalette) {
         val p = LocalPalette.current
-        val hz = remember { HazeState() }
+        val hz = rememberGlassBackdrop()
         val pager = rememberPagerState(initialPage = start.coerceIn(0, list.lastIndex)) { list.size }
         var bars by remember { mutableStateOf(true) }
         var info by remember { mutableStateOf(false) }
@@ -103,7 +103,7 @@ fun Viewer(
                 }
                 .background(Color.Black)
         ) {
-            Box(Modifier.fillMaxSize().haze(hz)) {
+            Box(Modifier.fillMaxSize().glassSource(hz)) {
                 HorizontalPager(
                     state = pager,
                     modifier = Modifier.fillMaxSize(),
@@ -190,7 +190,7 @@ private fun BarIcon(
 }
 
 @Composable
-private fun InfoCard(hz: HazeState, m: MediaItem) {
+private fun InfoCard(hz: GlassBackdrop, m: MediaItem) {
     val p = LocalPalette.current
     Column(
         Modifier

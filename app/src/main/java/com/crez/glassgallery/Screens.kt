@@ -88,7 +88,7 @@ fun buildEntries(items: List<MediaItem>, mode: Int): List<Entry> {
 
 @Composable
 fun ScreenFrame(
-    hz: HazeState,
+    hz: GlassBackdrop,
     header: @Composable ColumnScope.() -> Unit,
     content: @Composable (PaddingValues) -> Unit,
 ) {
@@ -100,7 +100,7 @@ fun ScreenFrame(
         bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 112.dp,
     )
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().haze(hz)) { content(pad) }
+        Box(Modifier.fillMaxSize().glassSource(hz)) { content(pad) }
         Column(
             Modifier
                 .align(Alignment.TopCenter)
@@ -119,7 +119,7 @@ fun ScreenFrame(
 }
 
 @Composable
-fun TitleRow(hz: HazeState, title: String, subtitle: String?, onBack: (() -> Unit)?) {
+fun TitleRow(hz: GlassBackdrop, title: String, subtitle: String?, onBack: (() -> Unit)?) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) {
@@ -168,7 +168,7 @@ fun Thumb(item: MediaItem, fav: Boolean, onClick: () -> Unit) {
 
 @Composable
 fun GridScreen(
-    hz: HazeState,
+    hz: GlassBackdrop,
     all: List<MediaItem>,
     entries: List<Entry>,
     cols: Int,
@@ -216,7 +216,7 @@ fun GridScreen(
 
 @Composable
 fun LibraryScreen(
-    hz: HazeState,
+    hz: GlassBackdrop,
     title: String,
     items: List<MediaItem>,
     favs: Set<Long>,
@@ -240,7 +240,7 @@ fun LibraryScreen(
 }
 
 @Composable
-fun AlbumsScreen(hz: HazeState, albums: List<Album>, onPick: (String) -> Unit) {
+fun AlbumsScreen(hz: GlassBackdrop, albums: List<Album>, onPick: (String) -> Unit) {
     val p = LocalPalette.current
     ScreenFrame(hz, header = { TitleRow(hz, "Albums", "${albums.size} Albums", null) }) { pad ->
         LazyVerticalGrid(
@@ -283,7 +283,7 @@ fun AlbumsScreen(hz: HazeState, albums: List<Album>, onPick: (String) -> Unit) {
 
 @Composable
 fun SearchScreen(
-    hz: HazeState,
+    hz: GlassBackdrop,
     items: List<MediaItem>,
     favs: Set<Long>,
     onOpen: (List<MediaItem>, Int) -> Unit,

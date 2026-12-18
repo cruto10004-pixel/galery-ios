@@ -116,7 +116,7 @@ fun App() {
 fun Gallery() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val hz = remember { HazeState() }
+    val hz = rememberGlassBackdrop()
     var items by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var favs by remember { mutableStateOf(Prefs.favs(ctx)) }
     var tab by remember { mutableIntStateOf(0) }
