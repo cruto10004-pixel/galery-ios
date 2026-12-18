@@ -3,6 +3,7 @@ package com.crez.glassgallery
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -154,7 +155,7 @@ fun Viewer(
                         val fav = cur.id in favs
                         BarIcon(
                             if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                            "Favorite", if (fav) Color(0xFFFF375F) else p.fg,
+                            "Favorite", if (fav) Color(0xFFFF375F) else p.fg, pulse = fav,
                         ) { onFav(cur) }
                         BarIcon(Icons.Filled.Info, "Info") { info = !info }
                         BarIcon(Icons.Filled.Delete, "Delete") { onDelete(cur) }
@@ -170,12 +171,22 @@ private fun BarIcon(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     desc: String,
     tint: Color = LocalPalette.current.fg,
+    pulse: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val pop = remember { Animatable(1f) }
+    LaunchedEffect(pulse) {
+        if (pulse) { pop.snapTo(0.55f); pop.animateTo(1f, spring(0.25f, 260f)) }
+    }
     Box(
-        Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onClick),
+        Modifier.size(48.dp).bouncy(0.78f, onClick = onClick).clip(CircleShape),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, desc, tint = tint, modifier = Modifier.size(24.dp)) }
+    ) {
+        Icon(
+            icon, desc, tint = tint,
+            modifier = Modifier.size(24.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value },
+        )
+    }
 }
 
 @Composable
@@ -264,9 +275,9 @@ private fun ZoomPage(item: MediaItem, onTap: () -> Unit, onPlay: () -> Unit) {
             Box(
                 Modifier
                     .size(72.dp)
+                    .bouncy(0.85f, onClick = onPlay)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(0.45f))
-                    .clickable(onClick = onPlay),
+                    .background(Color.Black.copy(0.45f)),
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Filled.PlayArrow, "Play", tint = Color.White, modifier = Modifier.size(40.dp)) }
         }

@@ -102,9 +102,9 @@ fun App() {
                 Spacer(Modifier.height(24.dp))
                 Box(
                     Modifier
+                        .bouncy(0.9f) { launcher.launch(perms) }
                         .clip(RoundedCornerShape(50))
                         .background(Accent)
-                        .clickable { launcher.launch(perms) }
                         .padding(horizontal = 28.dp, vertical = 14.dp)
                 ) { Text("Allow Access", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
             }

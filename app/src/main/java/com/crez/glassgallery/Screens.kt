@@ -140,8 +140,8 @@ fun Thumb(item: MediaItem, fav: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .aspectRatio(1f)
+            .bouncy(0.93f, onClick = onClick)
             .background(p.sub.copy(alpha = 0.12f))
-            .clickable(onClick = onClick)
     ) {
         AsyncImage(
             model = item.uri, contentDescription = null,
@@ -254,7 +254,7 @@ fun AlbumsScreen(hz: HazeState, albums: List<Album>, onPick: (String) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             items(albums, key = { it.name }) { a ->
-                Column(Modifier.clickable { onPick(a.name) }) {
+                Column(Modifier.bouncy(0.94f) { onPick(a.name) }) {
                     Box(
                         Modifier
                             .fillMaxWidth()
@@ -326,7 +326,7 @@ fun SearchScreen(
             if (q.isNotEmpty()) {
                 Icon(
                     Icons.Filled.Close, "Clear", tint = p.sub,
-                    modifier = Modifier.size(20.dp).clickable { q = "" },
+                    modifier = Modifier.size(20.dp).bouncy(0.7f) { q = "" },
                 )
             }
         }
